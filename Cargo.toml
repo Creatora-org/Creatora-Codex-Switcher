@@ -1,0 +1,46 @@
+[package]
+name = "creatora-codex-switch"
+version = "0.2.0"
+edition = "2021"
+description = "Native local Codex account switcher"
+default-run = "creatora-codex-switch"
+
+[features]
+default = ["desktop"]
+desktop = ["dep:eframe", "dep:ureq", "dep:ed25519-dalek", "dep:semver", "dep:open"]
+
+[dependencies]
+eframe = { version = "0.31.1", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+aes-gcm = "0.10"
+argon2 = "0.5"
+zeroize = "1"
+base64 = "0.22"
+sha2 = "0.10"
+hex = "0.4"
+tempfile = "3"
+fs2 = "0.4"
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+ureq = { version = "2.12", default-features = false, features = ["tls"], optional = true }
+ed25519-dalek = { version = "2", optional = true }
+semver = { version = "1", optional = true }
+open = { version = "5", optional = true }
+
+[[bin]]
+name = "creatora-codex-switch"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.57", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true
+codegen-units = 1
