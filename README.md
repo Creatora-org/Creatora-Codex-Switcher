@@ -57,7 +57,7 @@ The official CLI writes file-backed credentials to a temporary isolated CODEX_HO
 
 ## Signed GitHub release and updates
 
-This project includes a GitHub Actions matrix building Windows x64 NSIS setup.exe, macOS ARM64 DMG, Ubuntu amd64 DEB and CachyOS x86_64 pacman package. It publishes only once all matrix jobs succeed. Local unsigned builds work without update configuration; there is no hardcoded existing Creatora catalog endpoint.
+This project includes a GitHub Actions matrix building Windows x64 NSIS setup.exe, macOS ARM64 DMG, Ubuntu amd64 DEB and CachyOS x86_64 pacman package. It publishes only once all matrix jobs succeed. The workflow validates the tag, Cargo.lock, and signing key pair on a hosted Linux runner before reserving build runners. The reusable `select-macos-runner.yml` workflow uses your shared Creatora macOS ARM64 runner when an eligible idle runner is visible, otherwise falls back to GitHub-hosted `macos-latest`. Configure optional Actions secret `MACOS_RUNNER_TOKEN` with organization self-hosted runners read access (and repository runner read access if needed); grant this repository access to your runner group. The Mac runner needs current GitHub Actions runner software supporting Node.js 24 (v2.327.1 or later), Rust tooling and Xcode command-line tools. Local unsigned builds work without update configuration; there is no hardcoded existing Creatora catalog endpoint.
 
 Create a new repository, commit this tree (including Cargo.lock), and configure:
 ```bash

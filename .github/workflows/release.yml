@@ -5,37 +5,109 @@ on:
 permissions:
   contents: read
 jobs:
+  validate-release:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.validate.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Validate release version and signing configuration
+        id: validate
+        shell: bash
+        env:
+          PUBLIC_KEY: ${{ vars.CREATORA_UPDATE_PUBLIC_KEY }}
+          SIGNING_KEY: ${{ secrets.CREATORA_UPDATE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import os, re, tomllib
+
+          def fail(message):
+              raise SystemExit("::error::" + message)
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          if not re.fullmatch(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", tag):
+              fail("Release tag must be vMAJOR.MINOR.PATCH, for example v0.2.0.")
+          version = tag[1:]
+          with open("Cargo.toml", "rb") as file:
+              package = tomllib.load(file)["package"]
+          if package["version"] != version:
+              fail(f"Tag {tag} does not match Cargo.toml version {package['version']}. Update Cargo.toml and Cargo.lock before creating the release tag.")
+          with open("Cargo.lock", "rb") as file:
+              lock = tomllib.load(file)
+          if not any(item["name"] == package["name"] and item["version"] == version
+                     for item in lock["package"]):
+              fail("Cargo.lock does not match the application version. Regenerate and commit Cargo.lock.")
+          if not re.fullmatch(r"[0-9a-fA-F]{64}", os.environ.get("PUBLIC_KEY", "")):
+              fail("Missing or invalid CREATORA_UPDATE_PUBLIC_KEY repository Actions variable. Expected 64 hexadecimal characters.")
+          if not os.environ.get("SIGNING_KEY", "").strip():
+              fail("Missing CREATORA_UPDATE_PRIVATE_KEY repository Actions secret. Configure the Ed25519 PEM private key.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"version={version}", file=output)
+          PYTHON
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$key"
+          if ! actual="$(openssl pkey -in "$key" -pubout -outform DER </dev/null | od -An -v -tx1 | tr -d ' \n')"; then
+            echo "::error::CREATORA_UPDATE_PRIVATE_KEY is not a readable unencrypted PEM key."
+            exit 1
+          fi
+          # Ed25519 SubjectPublicKeyInfo header followed by exactly 32 raw bytes.
+          if [[ "$actual" != "302a300506032b6570032100${PUBLIC_KEY,,}" ]]; then
+            echo "::error::CREATORA_UPDATE_PRIVATE_KEY is not Ed25519 or does not match CREATORA_UPDATE_PUBLIC_KEY."
+            exit 1
+          fi
+
+  select-macos:
+    needs: validate-release
+    uses: ./.github/workflows/select-macos-runner.yml
+    permissions: {}
+    secrets:
+      MACOS_RUNNER_TOKEN: ${{ secrets.MACOS_RUNNER_TOKEN }}
+
   build:
+    needs: [validate-release, select-macos]
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
+          - platform: windows
+            runner: '"windows-latest"'
             target: x86_64-pc-windows-msvc
-          - os: macos-15
+          - platform: macos
+            runner: ${{ needs.select-macos.outputs.runner }}
             target: aarch64-apple-darwin
-          - os: ubuntu-22.04
+          - platform: linux
+            runner: '"ubuntu-22.04"'
             target: x86_64-unknown-linux-gnu
-    runs-on: ${{ matrix.os }}
+    name: build (${{ matrix.platform }}, ${{ matrix.target }})
+    runs-on: ${{ fromJSON(matrix.runner) }}
     env:
+      VERSION: ${{ needs.validate-release.outputs.version }}
       CREATORA_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
       CREATORA_UPDATE_PUBLIC_KEY: ${{ vars.CREATORA_UPDATE_PUBLIC_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - name: Validate release version and public key
+      - name: Verify macOS architecture
+        if: matrix.platform == 'macos'
         shell: bash
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          grep -Fx "version = \"$version\"" Cargo.toml
-          [[ "$CREATORA_UPDATE_PUBLIC_KEY" =~ ^[0-9a-fA-F]{64}$ ]]
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [[ "$(uname -m)" != "arm64" ]]; then
+            echo "::error::The selected macOS runner must be Apple Silicon (arm64)."
+            exit 1
+          fi
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y pkg-config libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev zstd
-      - run: cargo test --locked
+      - run: cargo test --locked --target ${{ matrix.target }}
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Package Windows
         if: runner.os == 'Windows'
@@ -52,7 +124,7 @@ jobs:
       - name: Package Linux
         if: runner.os == 'Linux'
         run: bash packaging/package-linux.sh "$VERSION" "target/${{ matrix.target }}/release/creatora-codex-switch" dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: packages-${{ matrix.target }}
           path: dist/*
@@ -63,8 +135,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
         with:
           pattern: packages-*
           merge-multiple: true
