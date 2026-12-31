@@ -21,31 +21,20 @@ jobs:
           SIGNING_KEY: ${{ secrets.CREATORA_UPDATE_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          if ! version="$(python3 packaging/set-release-version.py "$GITHUB_REF_NAME")"; then
+            echo "::error::Unable to set the release version from the Git tag."
+            exit 1
+          fi
           python3 - <<'PYTHON'
-          import os, re, tomllib
+          import os, re
 
           def fail(message):
               raise SystemExit("::error::" + message)
 
-          tag = os.environ["GITHUB_REF_NAME"]
-          if not re.fullmatch(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", tag):
-              fail("Release tag must be vMAJOR.MINOR.PATCH, for example v0.2.0.")
-          version = tag[1:]
-          with open("Cargo.toml", "rb") as file:
-              package = tomllib.load(file)["package"]
-          if package["version"] != version:
-              fail(f"Tag {tag} does not match Cargo.toml version {package['version']}. Update Cargo.toml and Cargo.lock before creating the release tag.")
-          with open("Cargo.lock", "rb") as file:
-              lock = tomllib.load(file)
-          if not any(item["name"] == package["name"] and item["version"] == version
-                     for item in lock["package"]):
-              fail("Cargo.lock does not match the application version. Regenerate and commit Cargo.lock.")
           if not re.fullmatch(r"[0-9a-fA-F]{64}", os.environ.get("PUBLIC_KEY", "")):
               fail("Missing or invalid CREATORA_UPDATE_PUBLIC_KEY repository Actions variable. Expected 64 hexadecimal characters.")
           if not os.environ.get("SIGNING_KEY", "").strip():
               fail("Missing CREATORA_UPDATE_PRIVATE_KEY repository Actions secret. Configure the Ed25519 PEM private key.")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              print(f"version={version}", file=output)
           PYTHON
           umask 077
           key="$(mktemp)"
@@ -60,6 +49,16 @@ jobs:
             echo "::error::CREATORA_UPDATE_PRIVATE_KEY is not Ed25519 or does not match CREATORA_UPDATE_PUBLIC_KEY."
             exit 1
           fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Save versioned Cargo manifests
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-cargo-metadata
+          path: |
+            Cargo.toml
+            Cargo.lock
+          if-no-files-found: error
 
   select-macos:
     needs: validate-release
@@ -93,6 +92,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: Apply versioned Cargo manifests
+        uses: actions/download-artifact@v7
+        with:
+          name: release-cargo-metadata
+          path: .
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -130,7 +134,7 @@ jobs:
           path: dist/*
           if-no-files-found: error
   release:
-    needs: build
+    needs: [validate-release, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -147,13 +151,14 @@ jobs:
         env:
           SIGNING_KEY: ${{ secrets.CREATORA_UPDATE_PRIVATE_KEY }}
           PUBLIC_KEY: ${{ vars.CREATORA_UPDATE_PUBLIC_KEY }}
+          VERSION: ${{ needs.validate-release.outputs.version }}
         run: |
           set -euo pipefail
           umask 077
           key="$(mktemp)"
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$SIGNING_KEY" > "$key"
-          python3 packaging/sign-release.py "${GITHUB_REF_NAME#v}" "$GITHUB_REPOSITORY" dist "$key" --public-key "$PUBLIC_KEY"
+          python3 packaging/sign-release.py "$VERSION" "$GITHUB_REPOSITORY" dist "$key" --public-key "$PUBLIC_KEY"
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}

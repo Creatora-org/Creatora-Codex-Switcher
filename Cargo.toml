@@ -1,6 +1,6 @@
 [package]
 name = "creatora-codex-switch"
-version = "0.2.0"
+version = "0.0.0" # Development only; CI stamps the Git tag.
 edition = "2021"
 description = "Native local Codex account switcher"
 default-run = "creatora-codex-switch"

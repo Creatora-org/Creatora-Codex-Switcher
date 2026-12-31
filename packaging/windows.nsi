@@ -1,7 +1,7 @@
 Unicode True
 !include "MUI2.nsh"
 !ifndef VERSION
-!define VERSION "0.2.0"
+!error "Pass /DVERSION=<release version> from the Git tag."
 !endif
 Name "Creatora Codex Switch"
 OutFile "${OUTPUT}"

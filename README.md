@@ -1,4 +1,4 @@
-# Creatora Codex Switch 0.2.0 — native rewrite
+# Creatora Codex Switch — native rewrite
 
 Rust + egui/eframe, using the Glow renderer and OS windowing. No Tauri, Node.js, HTML, JavaScript, WebView, browser frontend, written web server or database. The login browser is opened only by the official Codex CLI (or the user for device authentication). This is an independent rewrite of the 0.1.0 source, informed by the account-switching behavior described at https://github.com/Lampese/codex-switcher.
 
@@ -17,7 +17,10 @@ cargo build --release --locked
 rustup target add aarch64-apple-darwin
 cargo run --locked
 cargo build --release --locked --target aarch64-apple-darwin
-bash packaging/package-macos.sh 0.2.0 target/aarch64-apple-darwin/release/creatora-codex-switch dist
+# Optional: package from an exact release tag (Python 3.11+).
+VERSION="$(python3 packaging/set-release-version.py)"
+cargo build --release --locked --target aarch64-apple-darwin
+bash packaging/package-macos.sh "$VERSION" target/aarch64-apple-darwin/release/creatora-codex-switch dist
 ```
 
 **Ubuntu 22.04+:**
@@ -25,8 +28,11 @@ bash packaging/package-macos.sh 0.2.0 target/aarch64-apple-darwin/release/creato
 sudo apt install build-essential pkg-config libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev zstd
 cargo run --locked
 cargo build --release --locked
-bash packaging/package-linux.sh 0.2.0 target/release/creatora-codex-switch dist
-sudo apt install ./dist/Creatora-Codex-Switch-0.2.0-ubuntu-x64.deb
+# Optional: package from an exact release tag (Python 3.11+).
+VERSION="$(python3 packaging/set-release-version.py)"
+cargo build --release --locked
+bash packaging/package-linux.sh "$VERSION" target/release/creatora-codex-switch dist
+sudo apt install "./dist/Creatora-Codex-Switch-$VERSION-ubuntu-x64.deb"
 ```
 
 **CachyOS / Arch x64:**
@@ -35,7 +41,7 @@ sudo pacman -S --needed base-devel pkgconf libglvnd libxkbcommon wayland libx11 
 cargo run --locked
 cargo build --release --locked
 ```
-For the installable CachyOS package, use the GitHub release produced by the Ubuntu runner and install with `sudo pacman -U ./Creatora-Codex-Switch-0.2.0-cachyos-x64.pkg.tar.zst`. The app uses Linux system graphics libraries and does not include them.
+For the installable CachyOS package, use the GitHub release produced by the Ubuntu runner and install with `sudo pacman -U ./Creatora-Codex-Switch-26.12.1-cachyos-x64.pkg.tar.zst`. The app uses Linux system graphics libraries and does not include them.
 
 ## Using the application
 
@@ -57,7 +63,7 @@ The official CLI writes file-backed credentials to a temporary isolated CODEX_HO
 
 ## Signed GitHub release and updates
 
-This project includes a GitHub Actions matrix building Windows x64 NSIS setup.exe, macOS ARM64 DMG, Ubuntu amd64 DEB and CachyOS x86_64 pacman package. It publishes only once all matrix jobs succeed. The workflow validates the tag, Cargo.lock, and signing key pair on a hosted Linux runner before reserving build runners. The reusable `select-macos-runner.yml` workflow uses your shared Creatora macOS ARM64 runner when an eligible idle runner is visible, otherwise falls back to GitHub-hosted `macos-latest`. Configure optional Actions secret `MACOS_RUNNER_TOKEN` with organization self-hosted runners read access (and repository runner read access if needed); grant this repository access to your runner group. The Mac runner needs current GitHub Actions runner software supporting Node.js 24 (v2.327.1 or later), Rust tooling and Xcode command-line tools. Local unsigned builds work without update configuration; there is no hardcoded existing Creatora catalog endpoint.
+This project includes a GitHub Actions matrix building Windows x64 NSIS setup.exe, macOS ARM64 DMG, Ubuntu amd64 DEB and CachyOS x86_64 pacman package. It publishes only once all matrix jobs succeed. The workflow derives the version from the Git tag, stamps only the application package entries in Cargo.toml and Cargo.lock, and validates the signing key pair on a hosted Linux runner before reserving build runners. Every platform downloads the same stamped manifests and builds with --locked; dependency versions stay unchanged. The reusable `select-macos-runner.yml` workflow uses your shared Creatora macOS ARM64 runner when an eligible idle runner is visible, otherwise falls back to GitHub-hosted `macos-latest`. Configure optional Actions secret `MACOS_RUNNER_TOKEN` with organization self-hosted runners read access (and repository runner read access if needed); grant this repository access to your runner group. The Mac runner needs current GitHub Actions runner software supporting Node.js 24 (v2.327.1 or later), Rust tooling and Xcode command-line tools. Local unsigned builds work without update configuration; there is no hardcoded existing Creatora catalog endpoint.
 
 Create a new repository, commit this tree (including Cargo.lock), and configure:
 ```bash
@@ -66,7 +72,14 @@ openssl pkey -in creatora-update-private.pem -pubout -outform DER | tail -c 32 |
 ```
 Store the private PEM contents in GitHub Actions secret `CREATORA_UPDATE_PRIVATE_KEY`. Store the raw hex public key in repository variable `CREATORA_UPDATE_PUBLIC_KEY`. Preserve the same signing key securely for future versions; never commit the private PEM. The workflow pins the public key in each built executable and signs latest.json with the private key in the final release job. The binary verifies the exact manifest bytes before trusting URLs or versions, then checks installer size and SHA-256 before making it available.
 
-Push tag v0.2.0 (must exactly match Cargo.toml version). For later releases update Cargo.toml and Cargo.lock and push a new tag. The workflow uses https://github.com/<owner>/<repo>/releases/latest/download/latest.json. The update endpoint must be publicly reachable over HTTPS (private GitHub release authentication is not implemented). For another hosting/catalog endpoint, use build-time CREATORA_UPDATE_URL and CREATORA_UPDATE_PUBLIC_KEY and host the signed manifest plus latest.json.sig. Python and OpenSSL are used solely in CI release signing, not at runtime.
+Create and push a numeric release tag, for example:
+
+```bash
+git tag v26.12.1
+git push origin v26.12.1
+```
+
+The version `26.12.1` is used in the app, installers, OS package metadata and signed update manifest. No manual version changes or lockfile regeneration are necessary. The committed `0.0.0` version is only a development baseline. To stamp a local checkout before a release build, run `python3 packaging/set-release-version.py` (Python 3.11+, exact Git tag required); the script modifies only the local Cargo version fields. CI never commits the stamped files back to Git. The workflow uses https://github.com/<owner>/<repo>/releases/latest/download/latest.json. The update endpoint must be publicly reachable over HTTPS (private GitHub release authentication is not implemented). For another hosting/catalog endpoint, use build-time CREATORA_UPDATE_URL and CREATORA_UPDATE_PUBLIC_KEY and host the signed manifest plus latest.json.sig. Python and OpenSSL are used solely for release tooling, not at runtime.
 
 The user confirms installer download and opening. Windows opens the installer and exits the switcher; macOS opens the DMG for replacement; Linux opens the download folder for apt/pacman installation. No silent elevated update is attempted. Installer signature verification is separate from Windows Authenticode / Apple Developer ID notarization. Windows setup is not Authenticode-signed; macOS uses ad-hoc signing and is not notarized. Production distribution may require configuring these certificates independently.
 
