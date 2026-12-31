@@ -108,17 +108,35 @@ jobs:
       CREATORA_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
       CREATORA_UPDATE_PUBLIC_KEY: ${{ vars.CREATORA_UPDATE_PUBLIC_KEY }}
     steps:
+      - name: Configure Homebrew PATH on self-hosted macOS
+        if: runner.os == 'macOS' && runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/sbin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - uses: actions/setup-python@v6
+        if: runner.environment != 'self-hosted'
         with:
           python-version: '3.12'
       - name: Apply Git tag version locally
         shell: bash
         run: |
           set -euo pipefail
-          actual="$(python packaging/set-release-version.py "$GITHUB_REF_NAME")"
+          python_bin=python
+          if [[ "$RUNNER_OS" == "macOS" && "${{ runner.environment }}" == "self-hosted" ]]; then
+            python_bin=/opt/homebrew/bin/python3
+            if [[ ! -x "$python_bin" ]]; then
+              python_bin="$(command -v python3 || true)"
+            fi
+            if [[ -z "$python_bin" ]] || ! "$python_bin" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+              echo "::error::Install Python 3.11 or newer on the self-hosted Mac (brew install python)."
+              exit 1
+            fi
+          fi
+          actual="$("$python_bin" packaging/set-release-version.py "$GITHUB_REF_NAME")"
           if [[ "$actual" != "$VERSION" ]]; then
             echo "::error::The local Cargo version does not match the validated release version."
             exit 1

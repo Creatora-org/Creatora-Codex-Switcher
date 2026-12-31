@@ -321,6 +321,22 @@ impl Vault {
             .map(|r| identity(&r))
             .transpose()
     }
+    #[cfg(feature = "desktop")]
+    pub fn usage_credentials(&self) -> Vec<(String, Result<crate::usage::Credentials>)> {
+        // Prefer live credentials only if they belong to the exact saved identity.
+        // Reading never modifies auth.json or rotates refresh tokens.
+        let live = optional_read(&self.home.join("auth.json"), MAX_AUTH)
+            .ok().flatten().map(Zeroizing::new);
+        let live_id = live.as_ref().and_then(|raw| identity(raw).ok());
+        self.data.profiles.iter().map(|profile| {
+            let raw = if live_id.as_ref().is_some_and(|id| id.id == profile.id) {
+                live.as_ref().map(|raw| raw.as_slice()).unwrap_or(profile.auth.as_slice())
+            } else {
+                profile.auth.as_slice()
+            };
+            (profile.id.clone(), crate::usage::Credentials::from_auth(raw))
+        }).collect()
+    }
     pub fn save_current(&mut self, name: &str) -> Result<()> {
         require_file_store(&self.home)?;
         // Saving snapshots the existing login into the encrypted vault without
