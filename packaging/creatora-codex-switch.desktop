@@ -3,6 +3,7 @@ Type=Application
 Name=Creatora Codex Switch
 Comment=Switch local Codex accounts
 Exec=creatora-codex-switch
+Icon=creatora-codex-switch
 Terminal=false
 Categories=Utility;Development;
 StartupNotify=true

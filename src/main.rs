@@ -626,6 +626,8 @@ impl eframe::App for App {
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../packaging/icons/app.png"))
+                .expect("embedded application icon must be valid"))
             .with_inner_size([500.0, 720.0])
             .with_min_inner_size([430.0, 600.0]),
         renderer: eframe::Renderer::Glow,

@@ -7,7 +7,8 @@ out="${3:-dist}"
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 root="$(mktemp -d)"; trap 'rm -rf "$root"' EXIT
 app="$root/Creatora Codex Switch.app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+install -m644 "$(dirname "$0")/icons/app.icns" "$app/Contents/Resources/app.icns"
 install -m755 "$binary" "$app/Contents/MacOS/creatora-codex-switch"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -17,6 +18,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleDisplayName</key><string>Creatora Codex Switch</string>
 <key>CFBundleIdentifier</key><string>de.creatora.codexswitch</string>
 <key>CFBundleExecutable</key><string>creatora-codex-switch</string>
+<key>CFBundleIconFile</key><string>app.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$version</string>

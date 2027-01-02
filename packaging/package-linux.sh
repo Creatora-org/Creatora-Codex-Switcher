@@ -8,6 +8,7 @@ mkdir -p "$out"; out="$(realpath "$out")"
 root="$(mktemp -d)"; trap 'rm -rf "$root"' EXIT
 install -Dm755 "$binary" "$root/usr/bin/creatora-codex-switch"
 install -Dm644 "$(dirname "$0")/creatora-codex-switch.desktop" "$root/usr/share/applications/creatora-codex-switch.desktop"
+install -Dm644 "$(dirname "$0")/icons/app.png" "$root/usr/share/icons/hicolor/256x256/apps/creatora-codex-switch.png"
 mkdir -p "$root/DEBIAN"
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: creatora-codex-switch
